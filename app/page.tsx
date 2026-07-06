@@ -1,12 +1,13 @@
 // app/page.tsx
-import { fetchAvailablePlants, fetchInventoryData, fetchPlanActualData } from '@/actions/inventory';
+import { fetchAvailablePlants, fetchInventoryData, fetchLatestInventoryRefDate, fetchPlanActualData } from '@/actions/inventory';
+import { buildReferenceDateOptions, ReferenceDateOption } from '@/lib/inventory-month';
 import { MaterialGroup, PlanActualComparisonResult, ViewType } from '@/types/inventory';
 import Link from 'next/link';
 import ExcelDownloadButton from '@/components/ExcelDownloadButton';
 import SearchBar from '@/components/SearchBar';
 import { Suspense } from 'react';
 
-const REFERENCE_DATE_OPTIONS = [
+const STATIC_REFERENCE_DATE_OPTIONS: ReferenceDateOption[] = [
   { label: '2025/11/30', value: '20251130' },
   { label: '2025/12/31', value: '20251231' },
   { label: '2026/01/31', value: '20260131' },
@@ -22,7 +23,7 @@ type MainTab = 'inventory' | 'plan';
 type StatusFilter = 'ALL' | PlanActualComparisonResult['utilizationStatus'];
 type PlanPeriodMonths = 12 | 24;
 
-const getDefaultRefDate = () => {
+const getDefaultRefDate = (referenceDateOptions: ReferenceDateOption[]) => {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Seoul',
     year: 'numeric',
@@ -31,9 +32,9 @@ const getDefaultRefDate = () => {
   const year = parts.find(part => part.type === 'year')?.value;
   const month = parts.find(part => part.type === 'month')?.value;
   const currentMonth = `${year}${month}`;
-  const currentMonthOption = REFERENCE_DATE_OPTIONS.find(option => option.value.startsWith(currentMonth));
+  const currentMonthOption = referenceDateOptions.find(option => option.value.startsWith(currentMonth));
 
-  return currentMonthOption?.value || REFERENCE_DATE_OPTIONS[REFERENCE_DATE_OPTIONS.length - 1].value;
+  return currentMonthOption?.value || referenceDateOptions[referenceDateOptions.length - 1].value;
 };
 
 const calcPlanPeriodStartLabel = (refDate: string, periodMonths: PlanPeriodMonths) => {
@@ -98,15 +99,17 @@ export default async function DashboardPage({
   const currentPlanPeriod: PlanPeriodMonths = params.period === '12' ? 12 : 24;
   const searchKeyword = params.search || '';
   const currentPage = Number(params.page) || 1;
-  const defaultRefDate = getDefaultRefDate();
-  const currentRefDate = REFERENCE_DATE_OPTIONS.find(o => o.value === params.refDate)?.value || defaultRefDate;
+  const latestRefDate = await fetchLatestInventoryRefDate();
+  const referenceDateOptions = buildReferenceDateOptions(latestRefDate, STATIC_REFERENCE_DATE_OPTIONS);
+  const defaultRefDate = getDefaultRefDate(referenceDateOptions);
+  const currentRefDate = referenceDateOptions.find(o => o.value === params.refDate)?.value || defaultRefDate;
   const planPeriodStartLabel = calcPlanPeriodStartLabel(currentRefDate, currentPlanPeriod);
   const planPeriodEndLabel = `${currentRefDate.substring(0, 4)}/${currentRefDate.substring(4, 6)}/${currentRefDate.substring(6, 8)}`;
   const defaultSort = currentTab === 'plan' ? 'achievementRate' : 'inactiveDays';
   const sortCol = params.sort || defaultSort;
   const sortDir = params.order || 'desc';
 
-  const availablePlants = await fetchAvailablePlants();
+  const availablePlants = await fetchAvailablePlants(currentRefDate);
   const inventoryResult = currentTab === 'inventory'
     ? await fetchInventoryData(currentPlant, currentGroup, currentView, currentRefDate)
     : null;
@@ -314,7 +317,7 @@ export default async function DashboardPage({
             판단 기준일: 재고 활동은 선택일 기준, 계획 대비 실적은 최근 {currentPlanPeriod}개월({planPeriodStartLabel}~{planPeriodEndLabel}) 기준으로 계산됩니다
           </p>
           <div className="flex flex-wrap gap-2">
-            {REFERENCE_DATE_OPTIONS.map((opt) => (
+            {referenceDateOptions.map((opt) => (
               <Link
                 key={opt.value}
                 href={buildUrl({ refDate: opt.value, page: 1 })}

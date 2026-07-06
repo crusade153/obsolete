@@ -2,6 +2,11 @@
 
 import { supabase } from '@/lib/supabase';
 import { bigquery } from '@/lib/bigquery';
+import {
+  FALLBACK_INVENTORY_REF_DATE,
+  inventoryMonthToRefDate,
+  refDateToInventoryMonth,
+} from '@/lib/inventory-month';
 import { InventoryAnalysisResult, MaterialGroup, PlanActualComparisonResult, ViewType } from '@/types/inventory';
 import { unstable_cache } from 'next/cache';
 import { gzipSync, gunzipSync } from 'node:zlib';
@@ -26,8 +31,9 @@ const getGroupName = (code: string) => {
 };
 
 export const fetchAvailablePlants = unstable_cache(
-  async (): Promise<string[]> => {
+  async (refDate?: string): Promise<string[]> => {
     try {
+      const asOfMonth = refDateToInventoryMonth(refDate) || await fetchLatestInventoryMonth();
       let allPlants: string[] = [];
       let isFetching = true;
       let step = 0;
@@ -36,7 +42,17 @@ export const fetchAvailablePlants = unstable_cache(
       while (isFetching) {
         const from = step * limit;
         const to = from + limit - 1;
-        const { data, error } = await supabase.from('ending_inventory').select('plant').range(from, to);
+        let query = supabase
+          .from('ending_inventory')
+          .select('plant')
+          .order('id', { ascending: true })
+          .range(from, to);
+
+        if (asOfMonth) {
+          query = query.eq('as_of_month', asOfMonth);
+        }
+
+        const { data, error } = await query;
         
         if (error) throw error;
         
@@ -59,6 +75,35 @@ export const fetchAvailablePlants = unstable_cache(
   ['available-plants-cache'],
   { revalidate: 3600, tags: ['inventory'] }
 );
+
+const fetchLatestInventoryMonthCached = unstable_cache(
+  async (): Promise<string | null> => {
+    const { data, error } = await supabase
+      .from('ending_inventory')
+      .select('as_of_month')
+      .not('as_of_month', 'is', null)
+      .neq('as_of_month', '')
+      .order('as_of_month', { ascending: false })
+      .limit(1);
+
+    if (error) {
+      console.error('[ERROR] fetchLatestInventoryMonth:', error);
+      return null;
+    }
+
+    return data?.[0]?.as_of_month || null;
+  },
+  ['latest-inventory-month-cache'],
+  { revalidate: 600, tags: ['inventory'] }
+);
+
+export async function fetchLatestInventoryMonth() {
+  return fetchLatestInventoryMonthCached();
+}
+
+export async function fetchLatestInventoryRefDate() {
+  return inventoryMonthToRefDate(await fetchLatestInventoryMonth()) || FALLBACK_INVENTORY_REF_DATE;
+}
 
 const globalCache = global as unknown as {
   __INVENTORY_DATA_CACHE__?: {
@@ -125,10 +170,11 @@ async function fetchInventoryDataUncached(
   refDate?: string
 ): Promise<InventoryDataResponse> {
 
-  const refDateStr = refDate || '20260228';
+  const refDateStr = refDate || await fetchLatestInventoryRefDate();
+  const asOfMonth = refDateToInventoryMonth(refDateStr);
   const { refYYYYMM, sixMonthsStartStr, isoDate } = calcRefDateStrings(refDateStr);
 
-  const cacheKey = `${plantFilter || 'ALL'}_${groupFilter || 'ALL'}_${viewFilter || 'ALL'}_${refDateStr}`;
+  const cacheKey = `${plantFilter || 'ALL'}_${groupFilter || 'ALL'}_${viewFilter || 'ALL'}_${asOfMonth || 'NO_MONTH'}_${refDateStr}`;
   const CACHE_TTL = 3600 * 1000; 
   const now = Date.now();
 
@@ -150,7 +196,12 @@ async function fetchInventoryDataUncached(
       let query = supabase
         .from('ending_inventory')
         .select('plant,material_code,material_name,storage_location,inventory_quantity,unit,unit_price,inventory_amount')
+        .order('id', { ascending: true })
         .range(from, to);
+
+      if (asOfMonth) {
+        query = query.eq('as_of_month', asOfMonth);
+      }
       
       if (plantFilter && plantFilter !== 'ALL') {
         query = query.eq('plant', plantFilter);
@@ -465,7 +516,7 @@ async function fetchPlanActualDataUncached(
   refDate?: string,
   periodMonths = 24
 ): Promise<PlanActualDataResponse> {
-  const refDateStr = refDate || '20260228';
+  const refDateStr = refDate || await fetchLatestInventoryRefDate();
   const normalizedPeriod = periodMonths === 12 ? 12 : 24;
   const { planPeriodStart, planPeriodEnd } = calcPlanPeriodStrings(refDateStr, normalizedPeriod);
   const cacheKey = `${plantFilter || 'ALL'}_${groupFilter || 'ALL'}_${viewFilter || 'ALL'}_${normalizedPeriod}_${planPeriodStart}_${planPeriodEnd}`;

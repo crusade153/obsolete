@@ -1,4 +1,4 @@
-import { fetchInventoryData, fetchPlanActualData } from '@/actions/inventory';
+import { fetchInventoryData, fetchLatestInventoryRefDate, fetchPlanActualData } from '@/actions/inventory';
 import { InventoryAnalysisResult, PlanActualComparisonResult, ViewType } from '@/types/inventory';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
   const plant = searchParams.get('plant') || 'ALL';
   const group = searchParams.get('group') || 'ALL';
   const view = (searchParams.get('view') as ViewType) || 'ALL';
-  const refDate = searchParams.get('refDate') || undefined;
+  const refDate = searchParams.get('refDate') || await fetchLatestInventoryRefDate();
   const searchKeyword = searchParams.get('search') || '';
   const sortCol = searchParams.get('sort') || (mode === 'plan' ? 'achievementRate' : 'inactiveDays');
   const sortDir = searchParams.get('order') || 'desc';
@@ -131,7 +131,7 @@ export async function GET(request: NextRequest) {
 
   const data = (result.data || []).filter(matchesSearch(searchKeyword));
   sortRows(data, sortCol, sortDir);
-  const inactiveHeaderRefDate = formatPeriodDate(refDate || '20260228');
+  const inactiveHeaderRefDate = formatPeriodDate(refDate);
 
   return buildCsvResponse(
     '재고활동_히스토리_분석',
