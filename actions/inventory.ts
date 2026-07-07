@@ -312,6 +312,7 @@ async function fetchInventoryDataUncached(
           MATNR, BUDAT, SUBSTR(BUDAT, 1, 6) as YYYYMM, BWART,
           CASE 
             WHEN BWART IN ('101', '102') THEN 'RECEIPT'
+            WHEN BWART IN ('201', '202') THEN 'ISSUE'
             WHEN SUBSTR(MATNR, 1, 1) IN ('1', '2', '3', '4') AND BWART IN ('261', '262') THEN 'ISSUE'
             WHEN SUBSTR(MATNR, 1, 1) IN ('5', '6') AND BWART IN ('601', '602', '261', '262') THEN 'ISSUE'
             ELSE 'OTHER' 
@@ -324,6 +325,8 @@ async function fetchInventoryDataUncached(
           END AS receipt_qty,
           
           CASE 
+            WHEN BWART = '201' THEN abs_erfmg
+            WHEN BWART = '202' THEN -abs_erfmg
             WHEN SUBSTR(MATNR, 1, 1) IN ('1', '2', '3', '4') AND BWART = '261' THEN abs_erfmg
             WHEN SUBSTR(MATNR, 1, 1) IN ('1', '2', '3', '4') AND BWART = '262' THEN -abs_erfmg
             WHEN SUBSTR(MATNR, 1, 1) IN ('5', '6') AND BWART IN ('601', '261') THEN abs_erfmg

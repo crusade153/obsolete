@@ -42,6 +42,8 @@ export type ViewType = 'ALL' | 'PROD' | 'LOGIS'; // 부문 필터용 타입
 export enum MovementType {
   GR_PROD_PURCH = '101', // 생산/구매 입고 (+)
   GR_REVERSAL = '102',   // 생산/구매 입고 취소 (-)
+  GI_COST_CENTER = '201',    // 코스트센터 출고 (-)
+  GI_COST_CENTER_REV = '202',// 코스트센터 출고 취소 (+)
   GI_CONSUMP = '261',    // 생산 투입 (-)
   GI_CONSUMP_REV = '262',// 생산 투입 취소 (+)
   GI_SALES = '601',      // 판매 출고 (-)
